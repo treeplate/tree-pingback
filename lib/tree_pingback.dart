@@ -62,9 +62,12 @@ Future<PingbackResult?> ping(String sourceURI, String targetURI) async {
           request.headers.add('Content-Length', body.toString().length);
           request.write(body);
           HttpClientResponse response = await request.close();
+          Map<String, String> responseHeaders = {};
+          response.headers.forEach((name, value) => responseHeaders[name] = value.first);
           return Response(
             await response.map((e) => utf8.decode(e)).join(''),
             response.statusCode,
+            headers: responseHeaders,
           );
         },
       )
@@ -76,7 +79,7 @@ Future<PingbackResult?> ping(String sourceURI, String targetURI) async {
       })
       .onError<Response>((Response error, StackTrace stackTrace) {
         return PingbackResult(
-          'got status code ${error.statusCode} (body below)\n${error.body}',
+          'got status code ${error.statusCode} (headers/body below)\n${error.headers}\n\n${error.body}',
           -1,
         );
       })
