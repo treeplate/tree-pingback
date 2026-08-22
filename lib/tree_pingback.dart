@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -24,22 +25,65 @@ class PingbackResult {
 Future<String?> discoverServer(String targetURIString) async {
   Uri targetURI = Uri.parse(targetURIString);
   HttpClient client = HttpClient();
-  HttpClientRequest request = await client.get(
-    targetURI.host,
-    80,
-    targetURI.path,
-  );
-  HttpClientResponse response = await request.close();
+  HttpClientResponse response;
+  try {
+    HttpClientRequest request = await client
+        .get(
+          targetURI.host,
+          80,
+          targetURI.path + (targetURI.query == '' ? '' : '?${targetURI.query}'),
+        )
+        .timeout(Duration(seconds: 5));
+    response = await request.close().timeout(Duration(seconds: 5));
+  } on SocketException {
+    return null;
+  } on HttpException {
+    return null;
+  } on HandshakeException {
+    return null;
+  } on TimeoutException {
+    return null;
+  }
   if (response.headers['X-Pingback']?.isNotEmpty ?? false) {
     return response.headers['X-Pingback']!.first;
   }
   return RegExp('<link rel="pingback" href="([^"]+)" ?/?>')
-      .firstMatch(await response.map((e) => utf8.decode(e)).join(''))
+      .firstMatch(
+        await response
+            .map((e) => utf8.decode(e, allowMalformed: true))
+            .join(''),
+      )
       ?.group(1)!
       .replaceAll('&lt;', '<')
       .replaceAll('&gt;', '>')
       .replaceAll('&quot;', '"')
       .replaceAll('&amp;', '&');
+}
+
+Future<List<String>> extractReferences(String sourceURIString) async {
+  Uri sourceURI = Uri.parse(sourceURIString);
+  HttpClient client = HttpClient();
+  HttpClientRequest request = await client.get(
+    sourceURI.host,
+    80,
+    sourceURI.path + (sourceURI.query == '' ? '' : '?${sourceURI.query}'),
+  );
+  HttpClientResponse response = await request.close();
+  return RegExp('<a href="(http[^"]+)"')
+      .allMatches(
+        await response
+            .map((e) => utf8.decode(e, allowMalformed: true))
+            .join(''),
+      )
+      .map((e) {
+        return e
+            .group(1)!
+            .replaceAll('&lt;', '<')
+            .replaceAll('&gt;', '>')
+            .replaceAll('&quot;', '"')
+            .replaceAll('&amp;', '&');
+      })
+      .toList();
 }
 
 // null if site not pingback-enabled
@@ -55,7 +99,11 @@ Future<PingbackResult?> ping(String sourceURI, String targetURI) async {
           // call() uses package:http's post, which adds a "; charset=utf-8" to the end, which ln.hixie.ch does not like
           // so here we use dart:io's native http client instead
           HttpClient client = HttpClient();
-          HttpClientRequest request = await client.post(url.host, 80, url.path);
+          HttpClientRequest request = await client.post(
+            url.host,
+            80,
+            url.path + (url.query == '' ? '' : '?${url.query}'),
+          );
           for (MapEntry<String, String> header in headers!.entries) {
             request.headers.add(header.key, header.value);
           }
@@ -63,7 +111,9 @@ Future<PingbackResult?> ping(String sourceURI, String targetURI) async {
           request.write(body);
           HttpClientResponse response = await request.close();
           Map<String, String> responseHeaders = {};
-          response.headers.forEach((name, value) => responseHeaders[name] = value.first);
+          response.headers.forEach(
+            (name, value) => responseHeaders[name] = value.first,
+          );
           return Response(
             await response.map((e) => utf8.decode(e)).join(''),
             response.statusCode,
