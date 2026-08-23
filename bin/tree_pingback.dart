@@ -1,10 +1,16 @@
 import 'package:tree_pingback/tree_pingback.dart';
 
 void main(List<String> arguments) async {
-  for (String link in (await extractReferences('https://ln.hixie.ch/?start=1033171507&count=1'))) {
+  if (arguments.length != 1) {
+    print('This tool takes one argument: the URI to be scanned.');
+  }
+  for (String link in (await extractReferences(arguments.single))) {
     String? pingbackServer = await discoverServer(link);
     if (pingbackServer != null) {
-      print('$link: $pingbackServer');
+      print('discovered server $link: $pingbackServer');
+      ping(arguments.single, link);
+    } else {
+      print('link $link is not pingback-enabled');
     }
   }
   print('finished');
